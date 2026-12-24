@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+
+  --color-espresso-950: #1b110b;
+  --color-espresso-900: #2c1d14;
+  --color-espresso-800: #3f2a1d;
+  --color-espresso-700: #593c2a;
+  --color-espresso-600: #755039;
+
+  --color-crema-500: #c88a4b;
+  --color-crema-400: #d9a36a;
+  --color-crema-100: #f6e9d7;
+  --color-crema-50: #fbf4ea;
+
+  --color-oat-50: #faf6f1;
+  --color-oat-100: #f3ece2;
+  --color-oat-200: #e5d8c6;
+  --color-oat-300: #d3c0a8;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-oat-50);
+    color: var(--color-espresso-900);
+  }
+
+  h1, h2, h3 {
+    font-family: var(--font-serif);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes soft-pulse-border {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(200, 138, 75, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(200, 138, 75, 0);
+  }
+}
+
+.sync-flash {
+  animation: soft-pulse-border 0.9s ease-out 2;
+}
