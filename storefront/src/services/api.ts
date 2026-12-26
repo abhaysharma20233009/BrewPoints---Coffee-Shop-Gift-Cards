@@ -56,7 +56,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       json = null;
     }
   }
-  console.log("res,",response);
   if (!response.ok) {
     const errObj =
       (json as { error?: ApiErrorPayload; message?: string } | null)?.error ??
