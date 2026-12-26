@@ -2,7 +2,6 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http";
 import { BrewPointsError } from "../../../../../../lib/domain/errors";
 import { addCartItemWithStockCheck } from "../../../../../../lib/services/cart-service";
 import { sendBrewPointsError } from "../../../../../../lib/services/http-error-handler";
-
 /**
  * POST /store/brewpoints/carts/:id/items
  * Body: { variant_id: string, quantity: number }
@@ -23,8 +22,7 @@ export async function POST(
       req.params.id,
       body.variant_id,
       quantity
-    );
-    console.log("hiiiii",cart);
+    );  
     res.json({ cart });
   } catch (err) {
     sendBrewPointsError(res, err);

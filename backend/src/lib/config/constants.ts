@@ -1,3 +1,18 @@
+import { loadEnv } from "@medusajs/framework/utils";
+
+// Load backend/.env
+loadEnv(process.env.NODE_ENV || "development", process.cwd());
+
+// Read admin credentials after loading .env
+const adminEmail = process.env.ADMIN_EMAIL;
+const adminPassword = process.env.ADMIN_PASSWORD;
+
+if (!adminEmail || !adminPassword) {
+  throw new Error(
+    "ADMIN_EMAIL and ADMIN_PASSWORD must be defined in backend/.env"
+  );
+}
+
 export const BREWPOINTS_CONFIG = {
   CURRENCY_CODE: "inr",
   CURRENCY_DISPLAY: "INR",
@@ -7,8 +22,8 @@ export const BREWPOINTS_CONFIG = {
   DEFAULT_SALES_CHANNEL_NAME: "BrewPoints Storefront",
   DEFAULT_STOCK_LOCATION_NAME: "BrewPoints Cafe Counter",
   DEFAULT_SHIPPING_PROFILE_NAME: "Cafe Pickup",
-  DEFAULT_ADMIN_EMAIL: process.env.ADMIN_EMAIL || "admin@brewpoints.local",
-  DEFAULT_ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || "supersecret",
+  DEFAULT_ADMIN_EMAIL: adminEmail,
+  DEFAULT_ADMIN_PASSWORD: adminPassword,
   SSE_HEARTBEAT_INTERVAL_MS: 15_000,
   PRODUCT_METADATA_ELIGIBILITY_KEY: "accepts_gift_cards",
   ORDER_METADATA_IDEMPOTENCY_KEY: "brewpoints_idempotency_key",
