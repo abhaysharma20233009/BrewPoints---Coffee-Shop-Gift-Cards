@@ -17,6 +17,10 @@ export interface StoreCatalogProductDTO {
   inStock: boolean;
   acceptsGiftCards: boolean;
   thumbnail: string | null;
+  images: {
+  id: string;
+  url: string;
+}[];
 }
 
 /**
@@ -58,6 +62,31 @@ export async function listStorefrontCatalog(
   });
 
   const productIds = (products as Array<{ id: string }>).map((p) => p.id);
+  const knex = container.resolve(
+  ContainerRegistrationKeys.PG_CONNECTION
+);
+
+const imageRows = productIds.length
+  ? await knex("image")
+      .select("id", "product_id", "url")
+      .whereIn("product_id", productIds)
+  : [];
+
+  const imagesByProduct = new Map<
+  string,
+  { id: string; url: string }[]
+>();
+
+for (const image of imageRows) {
+  const images = imagesByProduct.get(image.product_id) ?? [];
+
+  images.push({
+    id: image.id,
+    url: image.url,
+  });
+
+  imagesByProduct.set(image.product_id, images);
+}
   const eligibilityMap = await eligibilityService.getEligibilityMap(productIds);
 
   // Batch fetch inventory levels for every variant inventory item
@@ -133,6 +162,7 @@ export async function listStorefrontCatalog(
       inStock: stockQuantity > 0,
       acceptsGiftCards,
       thumbnail: product.thumbnail ?? null,
+      images: imagesByProduct.get(product.id) ?? [],
     });
   }
 
