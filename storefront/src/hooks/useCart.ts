@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { STOREFRONT_CONFIG } from "../config";
 import { brewpointsApi, StorefrontApiError } from "../services/api";
 import type { StoreCart } from "../types";
@@ -17,60 +17,59 @@ export interface UseCartResult {
   startFreshCart: () => Promise<StoreCart | null>;
 }
 
+const CHANNEL_NAME = "brewpoints-cart";
+const CART_CHANGED_EVENT = "CART_CHANGED";
+
+/**
+ * Manages the active Medusa cart persisted in localStorage.
+ * Synchronizes cart changes across tabs using BroadcastChannel.
+ */
 export function useCart(): UseCartResult {
   const [cart, setCart] = useState<StoreCart | null>(null);
   const [loading, setLoading] = useState(true);
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Persist the active cart ID.
-  const persistCartId = useCallback((id: string) => {
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const syncRequestRef = useRef(0);
+
+  const persistCartId = (id: string) => {
     try {
       window.localStorage.setItem(STOREFRONT_CONFIG.CART_STORAGE_KEY, id);
     } catch {
-      // Ignore storage errors.
+      // Ignore storage errors (private browsing)
     }
-  }, []);
-
-  // Remove the previous cart ID.
-  const clearPersistedCartId = useCallback(() => {
-    try {
-      window.localStorage.removeItem(STOREFRONT_CONFIG.CART_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors.
-    }
-  }, []);
-
-  // Detect a completed cart error returned by Medusa.
-  const isCompletedCartError = (err: unknown): boolean => {
-    return (
-      err instanceof Error &&
-      err.message.toLowerCase().includes("cart") &&
-      err.message.toLowerCase().includes("already completed")
-    );
   };
 
-  // Create and activate a new cart.
-  const createNewCart = useCallback(async (): Promise<StoreCart> => {
+  // Notify other tabs after a successful cart operation.
+  const broadcastCartChange = useCallback(() => {
+    channelRef.current?.postMessage({
+      type: CART_CHANGED_EVENT,
+    });
+  }, []);
+
+  const createNewCart = useCallback(async (): Promise<StoreCart | null> => {
     const { cart: newCart } = await brewpointsApi.createCart();
 
     persistCartId(newCart.id);
     setCart(newCart);
+    broadcastCartChange();
 
     return newCart;
-  }, [persistCartId]);
+  }, [broadcastCartChange]);
 
-  // Ensure that an active cart exists.
   const ensureCartId = useCallback(async (): Promise<string> => {
-    if (cart?.id) {
-      return cart.id;
-    }
+    if (cart?.id) return cart.id;
 
     const newCart = await createNewCart();
+
+    if (!newCart) {
+      throw new Error("Could not initialize shopping cart.");
+    }
+
     return newCart.id;
   }, [cart?.id, createNewCart]);
 
-  // Initialize cart from localStorage.
   const loadInitialCart = useCallback(async () => {
     try {
       const savedId = (() => {
@@ -87,132 +86,134 @@ export function useCart(): UseCartResult {
         try {
           const { cart: existing } = await brewpointsApi.getCart(savedId);
 
-          setCart(existing);
-          return;
-        } catch (err) {
-          if (
-            !(err instanceof StorefrontApiError && err.status === 404) &&
-            !isCompletedCartError(err)
-          ) {
-            throw err;
+          // Do not overwrite a newer cart ID selected by another tab.
+          const currentId = window.localStorage.getItem(
+            STOREFRONT_CONFIG.CART_STORAGE_KEY
+          );
+
+          if (currentId === savedId) {
+            setCart(existing);
+            return;
           }
 
-          clearPersistedCartId();
+          if (currentId) {
+            const { cart: latest } = await brewpointsApi.getCart(currentId);
+            setCart(latest);
+            return;
+          }
+        } catch (err) {
+          if (!(err instanceof StorefrontApiError && err.status === 404)) {
+            throw err;
+          }
         }
       }
 
       await createNewCart();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to initialize cart."
+        err instanceof Error ? err.message : "Failed to initialize cart."
       );
     } finally {
       setLoading(false);
     }
-  }, [createNewCart, clearPersistedCartId]);
+  }, [createNewCart]);
+
+  // Set up cross-tab communication.
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") {
+      console.warn("BroadcastChannel is not supported in this browser.");
+      return;
+    }
+
+    const channel = new BroadcastChannel(CHANNEL_NAME);
+    channelRef.current = channel;
+
+    channel.onmessage = async (event) => {
+      if (event.data?.type !== CART_CHANGED_EVENT) return;
+
+      try {
+        // Always read the latest shared cart ID.
+        const latestCartId = window.localStorage.getItem(
+          STOREFRONT_CONFIG.CART_STORAGE_KEY
+        );
+
+        if (!latestCartId) return;
+
+        // Prevent older asynchronous requests from overwriting newer state.
+        const requestId = ++syncRequestRef.current;
+
+        const { cart: latestCart } =
+          await brewpointsApi.getCart(latestCartId);
+
+        if (
+          requestId === syncRequestRef.current &&
+          window.localStorage.getItem(
+            STOREFRONT_CONFIG.CART_STORAGE_KEY
+          ) === latestCartId
+        ) {
+          setCart(latestCart);
+        }
+      } catch (err) {
+        console.error("Failed to synchronize cart across tabs:", err);
+      }
+    };
+
+    return () => {
+      channel.close();
+      channelRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     void loadInitialCart();
   }, [loadInitialCart]);
 
-  // Fetch the latest cart from the backend.
   const refreshCart = useCallback(async (): Promise<StoreCart | null> => {
-    if (!cart?.id) {
-      return null;
-    }
+    if (!cart?.id) return null;
 
     try {
       const { cart: fresh } = await brewpointsApi.getCart(cart.id);
-
       setCart(fresh);
       return fresh;
     } catch (err) {
-      if (
-        (err instanceof StorefrontApiError && err.status === 404) ||
-        isCompletedCartError(err)
-      ) {
-        clearPersistedCartId();
-
-        try {
-          return await createNewCart();
-        } catch (createError) {
-          setError(
-            createError instanceof Error
-              ? createError.message
-              : "Could not create a new cart."
-          );
-          return null;
-        }
+      if (err instanceof StorefrontApiError && err.status === 404) {
+        return createNewCart();
       }
-
-      setError(
-        err instanceof Error ? err.message : "Could not refresh cart."
-      );
 
       return null;
     }
-  }, [cart?.id, createNewCart, clearPersistedCartId]);
+  }, [cart?.id, createNewCart]);
 
-  // Add an item. If the old cart was completed, create a new cart
-  // and retry the operation exactly once.
   const addItem = useCallback(
-    async (
-      variantId: string,
-      quantity = 1
-    ): Promise<StoreCart | null> => {
+    async (variantId: string, quantity = 1): Promise<StoreCart | null> => {
       setMutating(true);
       setError(null);
 
       try {
-        let cartId = await ensureCartId();
+        const cartId = await ensureCartId();
 
-        try {
-          const { cart: updated } = await brewpointsApi.addItem(
-            cartId,
-            variantId,
-            quantity
-          );
+        const { cart: updated } = await brewpointsApi.addItem(
+          cartId,
+          variantId,
+          quantity
+        );
 
-          setCart(updated);
-          return updated;
-        } catch (err) {
-          if (!isCompletedCartError(err)) {
-            throw err;
-          }
+        setCart(updated);
+        broadcastCartChange();
 
-          clearPersistedCartId();
-          setCart(null);
-
-          // Create a fresh cart and retry once.
-          const newCart = await createNewCart();
-          cartId = newCart.id;
-
-          const { cart: updated } = await brewpointsApi.addItem(
-            cartId,
-            variantId,
-            quantity
-          );
-
-          setCart(updated);
-          return updated;
-        }
+        return updated;
       } catch (err) {
         setError(
-          err instanceof Error
-            ? err.message
-            : "Could not add item to cart."
+          err instanceof Error ? err.message : "Could not add item to cart."
         );
         return null;
       } finally {
         setMutating(false);
       }
     },
-    [ensureCartId, createNewCart, clearPersistedCartId]
+    [ensureCartId, broadcastCartChange]
   );
 
-  // Update quantity.
   const updateQuantity = useCallback(
     async (
       lineItemId: string,
@@ -234,39 +235,23 @@ export function useCart(): UseCartResult {
               );
 
         setCart(updated);
+        broadcastCartChange();
+
         return updated;
       } catch (err) {
-        if (isCompletedCartError(err)) {
-          clearPersistedCartId();
-          setCart(null);
-
-          try {
-            return await createNewCart();
-          } catch (createError) {
-            setError(
-              createError instanceof Error
-                ? createError.message
-                : "Could not create a new cart."
-            );
-            return null;
-          }
-        }
-
         setError(
           err instanceof Error
             ? err.message
             : "Could not update item quantity."
         );
-
         return null;
       } finally {
         setMutating(false);
       }
     },
-    [cart?.id, createNewCart, clearPersistedCartId]
+    [cart?.id, broadcastCartChange]
   );
 
-  // Remove an item.
   const removeItem = useCallback(
     async (lineItemId: string): Promise<StoreCart | null> => {
       if (!cart?.id) return null;
@@ -281,47 +266,28 @@ export function useCart(): UseCartResult {
         );
 
         setCart(updated);
+        broadcastCartChange();
+
         return updated;
       } catch (err) {
-        if (isCompletedCartError(err)) {
-          clearPersistedCartId();
-          setCart(null);
-
-          try {
-            return await createNewCart();
-          } catch (createError) {
-            setError(
-              createError instanceof Error
-                ? createError.message
-                : "Could not create a new cart."
-            );
-            return null;
-          }
-        }
-
         setError(
           err instanceof Error
             ? err.message
             : "Could not remove item from cart."
         );
-
         return null;
       } finally {
         setMutating(false);
       }
     },
-    [cart?.id, createNewCart, clearPersistedCartId]
+    [cart?.id, broadcastCartChange]
   );
 
-  // Explicitly start a fresh cart after successful checkout.
   const startFreshCart = useCallback(async (): Promise<StoreCart | null> => {
     setMutating(true);
     setError(null);
 
     try {
-      clearPersistedCartId();
-      setCart(null);
-
       return await createNewCart();
     } catch (err) {
       setError(
@@ -329,12 +295,11 @@ export function useCart(): UseCartResult {
           ? err.message
           : "Could not create a fresh cart."
       );
-
       return null;
     } finally {
       setMutating(false);
     }
-  }, [createNewCart, clearPersistedCartId]);
+  }, [createNewCart]);
 
   return {
     cart,
