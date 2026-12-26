@@ -211,7 +211,6 @@ export async function addCartItemWithStockCheck(
   const currentCart = await getEnrichedCart(container, cartId);
   const stockMap = await getVariantStockMap(container, [variantId]);
   const availableStock = stockMap.get(variantId);
-  console.log("cartsss",currentCart,stockMap,availableStock);
   if (availableStock === undefined) {
     throw new BrewPointsError(
       "PRODUCT_UNAVAILABLE",

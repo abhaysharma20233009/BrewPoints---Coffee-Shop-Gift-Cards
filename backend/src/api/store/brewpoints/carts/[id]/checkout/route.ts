@@ -35,8 +35,7 @@ export async function POST(
     const headerKey = req.headers["idempotency-key"];
     const idempotencyKey =
       (typeof body?.idempotency_key === "string" && body.idempotency_key) ||
-      (typeof headerKey === "string" ? headerKey : "");
-   console.log("key",idempotencyKey); 
+      (typeof headerKey === "string" ? headerKey : ""); 
     if (!idempotencyKey.trim()) {
       throw new BrewPointsError(
         "INVALID_INPUT",
@@ -44,14 +43,12 @@ export async function POST(
         400
       );
     }
-    console.log("key2",idempotencyKey); 
     const receipt = await executeBrewPointsCheckout(req.scope, {
       cartId: req.params.id,
       giftCardCode: body?.gift_card_code ?? null,
       idempotencyKey,
       customerEmail: body?.customer_email,
     });
-    console.log("key3",idempotencyKey);  
     res.status(receipt.replayed ? 200 : 201).json({ receipt });
   } catch (err) {
     sendBrewPointsError(res, err);
