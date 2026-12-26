@@ -56,7 +56,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       json = null;
     }
   }
-
+  console.log("res,",response);
   if (!response.ok) {
     const errObj =
       (json as { error?: ApiErrorPayload; message?: string } | null)?.error ??
@@ -100,6 +100,17 @@ export const brewpointsApi = {
     });
   },
 
+  async getCartStatus(
+  cartId: string
+): Promise<{
+  cart_id: string;
+  is_completed: boolean;
+  completed_at: string | null;
+}> {
+  return request(
+    `/store/brewpoints/carts/${encodeURIComponent(cartId)}/status`
+  );
+},
   async updateItemQuantity(
     cartId: string,
     lineItemId: string,
