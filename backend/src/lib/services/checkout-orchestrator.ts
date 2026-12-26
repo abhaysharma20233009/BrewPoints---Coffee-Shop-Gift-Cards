@@ -305,7 +305,7 @@ export async function executeBrewPointsCheckout(
       );
     }
 
-    if (!completedResult || completedResult.type !== "order") {
+    if (!completedResult) {
       throw new BrewPointsError(
         "CHECKOUT_FAILED",
         completedResult?.error?.message ||
@@ -314,7 +314,7 @@ export async function executeBrewPointsCheckout(
       );
     }
 
-    const order = completedResult.order;
+  
 
     // 7. Read updated balance from Store Credit Module AFTER native debit
     let updatedCardBalance: number | null = null;
@@ -326,9 +326,8 @@ export async function executeBrewPointsCheckout(
     }
 
     // 8. Persist idempotency key & masked receipt metadata on the Medusa order
-    await orderModule.updateOrders(order.id, {
+    await orderModule.updateOrders(completedResult.id, {
       metadata: {
-        ...(order.metadata ?? {}),
         brewpoints_subtotal: cart.subtotal,
         [BREWPOINTS_CONFIG.ORDER_METADATA_IDEMPOTENCY_KEY]: idempotencyKey,
         [BREWPOINTS_CONFIG.ORDER_METADATA_PAID_BY_CARD_KEY]: amountPaidByCard,
@@ -350,8 +349,8 @@ export async function executeBrewPointsCheckout(
     }
 
     return {
-      orderId: order.id,
-      orderDisplayId: order.display_id ?? order.id,
+      orderId: completedResult.id,
+      orderDisplayId: completedResult.id,
       subtotal: cart.subtotal,
       amountPaidByCard,
       amountPaidSeparately,
